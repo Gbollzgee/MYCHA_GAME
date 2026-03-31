@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Feature World: Random Chaos Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .control-btn {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            cursor: pointer;
+            transition: all 0.2s;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .control-btn:active {
+            background: rgba(255, 255, 255, 0.4);
+            transform: scale(0.95);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .control-btn.active {
+            background: rgba(100, 255, 100, 0.3);
+            border-color: rgba(100, 255, 100, 0.6);
+        }
+        #directional-controls {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            z-index: 10;
+            display: grid;
+            grid-template-columns: repeat(3, 70px);
+            grid-template-rows: repeat(2, 70px);
+            gap: 5px;
+        }
+        #btn-up { grid-column: 2; grid-row: 1; }
+        #btn-left { grid-column: 1; grid-row: 2; }
+        #btn-down { grid-column: 2; grid-row: 2; }
+        #btn-right { grid-column: 3; grid-row: 2; }
+        
+        #jump-btn {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            z-index: 10;
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: rgba(255, 100, 100, 0.2);
+            border: 2px solid rgba(255, 100, 100, 0.5);
+            font-size: 28px;
+            font-weight: bold;
+        }
+        #jump-btn:active {
+            background: rgba(255, 100, 100, 0.4);
+        }
+        
+        #notification-area {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+        .notification {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: bold;
+            text-align: center;
+            animation: slideDown 0.3s ease-out, fadeOut 0.5s ease-in 2.5s forwards;
+            border: 2px solid;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            max-width: 80vw;
+        }
+        @keyframes slideDown {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            to { opacity: 0; transform: translateY(-20px); }
+        }
+        
+        #stats {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            color: rgba(255,255,255,0.7);
+            font-size: 12px;
+            z-index: 5;
+            font-family: monospace;
+        }
+        
+        .speed-lines {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
+            opacity: 0;
+            transition: opacity 0.3s;
+            background: repeating-linear-gradient(
+                90deg,
+                transparent,
+                transparent 50px,
+                rgba(255,255,255,0.1) 50px,
+                rgba(255,255,255,0.1) 52px
+            );
+        }
+        .speed-lines.active {
+            opacity: 1;
+            animation: speedLineMove 0.2s linear infinite;
+        }
+        @keyframes speedLineMove {
+            from { background-position: 0 0; }
+            to { background-position: 100px 0; }
+        }
+        
+        #invisible-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(100, 200, 255, 0.1);
+            pointer-events: none;
+            z-index: 3;
+            opacity: 0;
+            transition: opacity 0.5s;
+            backdrop-filter: blur(2px);
+        }
+        #invisible-overlay.active {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div class="speed-lines" id="speed-lines"></div>
+<div id="invisible-overlay"></div>
+
+<div id="notification-area"></div>
+
+<div id="directional-controls">
+    <div class="control-btn" id="btn-up">▲</div>
+    <div class="control-btn" id="btn-left">◀</div>
+    <div class="control-btn" id="btn-down">▼</div>
+    <div class="control-btn" id="btn-right">▶</div>
+</div>
+
+<button class="control-btn" id="jump-btn">JUMP</button>
+
+<div id="stats">
+    <div>Speed: <span id="speed-stat">1.0x</span></div>
+    <div>Effects: <span id="effects-stat">None</span></div>
+    <div>Objects: <span id="objects-stat">0</span></div>
+</div>
+
+<script>
+    // Game State
+    const state = {
+        moveForward: false,
+        moveBackward: false,
+        moveLeft: false,
+        moveRight: false,
+        isJumping: false,
+        speedMultiplier: 1,
+        isInvisible: false,
+        slowMotion: false,
+        chaosMode: false,
+        score: 0
+    };
+
+    // Three.js Setup
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB); // Sky blue
+    scene.fog = new THREE.Fog(0x87CEEB, 20, 100);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    directionalLight.position.set(50, 100, 50);
+    directionalLight.castShadow = true;
+    directionalLight.shadow.camera.left = -50;
+    directionalLight.shadow.camera.right = 50;
+    directionalLight.shadow.camera.top = 50;
+    directionalLight.shadow.camera.bottom = -50;
+    directionalLight.shadow.mapSize.width = 2048;
+    directionalLight.shadow.mapSize.height = 2048;
+    scene.add(directionalLight);
+
+    // Character Creation (Green head, brown body)
+    const characterGroup = new THREE.Group();
+    
+    // Body (Brown)
+    const bodyGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1.5, 8);
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+    body.position.y = 0.75;
+    body.castShadow = true;
+    characterGroup.add(body);
+
+    // Head (Green)
+    const headGeometry = new THREE.SphereGeometry(0.4, 16, 16);
+    const headMaterial = new THREE.MeshStandardMaterial({ color: 0x00FF00 });
+    const head = new THREE.Mesh(headGeometry, headMaterial);
+    head.position.y = 1.7;
+    head.castShadow = true;
+    characterGroup.add(head);
+
+    // Eyes
+    const eyeGeometry = new THREE.SphereGeometry(0.08, 8, 8);
+    const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    leftEye.position.set(-0.15, 1.75, 0.35);
+    const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    rightEye.position.set(0.15, 1.75, 0.35);
+    characterGroup.add(leftEye);
+    characterGroup.add(rightEye);
+
+    // Limbs
+    const limbGeometry = new THREE.CylinderGeometry(0.15, 0.15, 0.8, 8);
+    const limbMaterial = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+    
+    // Arms
+    const leftArm = new THREE.Mesh(limbGeometry, limbMaterial);
+    leftArm.position.set(-0.7, 0.8, 0);
+    leftArm.rotation.z = 0.3;
+    characterGroup.add(leftArm);
+    
+    const rightArm = new THREE.Mesh(limbGeometry, limbMaterial);
+    rightArm.position.set(0.7, 0.8, 0);
+    rightArm.rotation.z = -0.3;
+    characterGroup.add(rightArm);
+
+    // Legs
+    const leftLeg = new THREE.Mesh(limbGeometry, limbMaterial);
+    leftLeg.position.set(-0.25, 0.4, 0);
+    characterGroup.add(leftLeg);
+    
+    const rightLeg = new THREE.Mesh(limbGeometry, limbMaterial);
+    rightLeg.position.set(0.25, 0.4, 0);
+    characterGroup.add(rightLeg);
+
+    scene.add(characterGroup);
+
+    // Terrain Generation
+    const terrainSize = 200;
+    const terrainSegments = 100;
+    const terrainGeometry = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegments, terrainSegments);
+    
+    // Rolling hills using sine waves
+    const positions = terrainGeometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i);
+        const y = positions.getY(i);
+        const height = Math.sin(x * 0.05) * 2 + Math.sin(y * 0.05) * 2 + 
+                      Math.sin(x * 0.1) * 1 + Math.sin(y * 0.1) * 1 +
+                      Math.random() * 0.2;
+        positions.setZ(i, height);
+    }
+    terrainGeometry.computeVertexNormals();
+
+    const terrainMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x3a7a3a,
+        roughness: 0.8,
+        metalness: 0.1
+    });
+    const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    terrain.rotation.x = -Math.PI / 2;
+    terrain.receiveShadow = true;
+    scene.add(terrain);
+
+    // Clouds
+    const cloudGroup = new THREE.Group();
+    const cloudGeometry = new THREE.SphereGeometry(1, 16, 16);
+    const cloudMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0xffffff, 
+        transparent: true, 
+        opacity: 0.8 
+    });
+
+    for (let i = 0; i < 20; i++) {
+        const cloud = new THREE.Group();
+        const scale = 1 + Math.random() * 2;
+        
+        for (let j = 0; j < 5; j++) {
+            const puff = new THREE.Mesh(cloudGeometry, cloudMaterial);
+            puff.position.set(
+                (Math.random() - 0.5) * 3,
+                (Math.random() - 0.5) * 1,
+                (Math.random() - 0.5) * 2
+            );
+            puff.scale.setScalar(0.5 + Math.random() * 0.5);
+            cloud.add(puff);
+        }
+        
+        cloud.position.set(
+            (Math.random() - 0.5) * 150,
+            15 + Math.random() * 10,
+            (Math.random() - 0.5) * 150
+        );
+        cloud.scale.setScalar(scale);
+        cloudGroup.add(cloud);
+    }
+    scene.add(cloudGroup);
+
+    // Chaos Objects (Power-ups/Effects)
+    const chaosObjects = [];
+    const effects = [
+        { name: 'SPEED UP', color: 0xFF0000, type: 'speed', multiplier: 2, duration: 5000 },
+        { name: 'SLOW DOWN', color: 0x0000FF, type: 'slow', multiplier: 0.5, duration: 5000 },
+        { name: 'INVISIBILITY', color: 0x9400D3, type: 'invisible', duration: 8000 },
+        { name: 'CHAOS MODE', color: 0xFFD700, type: 'chaos', duration: 10000 },
+        { name: 'GIANT SIZE', color: 0xFF69B4, type: 'giant', duration: 6000 },
+        { name: 'TINY SIZE', color: 0x00CED1, type: 'tiny', duration: 6000 },
+        { name: 'RAINBOW MODE', color: 0xFFFFFF, type: 'rainbow', duration: 5000 },
+        { name: 'GRAVITY FLIP', color: 0xFF8C00, type: 'gravity', duration: 4000 }
+    ];
+
+    function spawnChaosObject() {
+        const effect = effects[Math.floor(Math.random() * effects.length)];
+        const geometries = [
+            new THREE.BoxGeometry(1, 1, 1),
+            new THREE.SphereGeometry(0.6, 16, 16),
+            new THREE.ConeGeometry(0.6, 1.2, 16),
+            new THREE.TorusGeometry(0.5, 0.2, 8, 16),
+            new THREE.OctahedronGeometry(0.7),
+            new THREE.DodecahedronGeometry(0.6)
+        ];
+        
+        const geometry = geometries[Math.floor(Math.random() * geometries.length)];
+        const material = new THREE.MeshStandardMaterial({ 
+            color: effect.color,
+            emissive: effect.color,
+            emissiveIntensity: 0.5,
+            metalness: 0.7,
+            roughness: 0.2
+        });
+        
+        const mesh = new THREE.Mesh(geometry, material);
+        const x = (Math.random() - 0.5) * 100;
+        const z = (Math.random() - 0.5) * 100;
+        const y = getTerrainHeight(x, z) + 1.5;
+        
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.userData = { 
+            effect: effect, 
+            rotationSpeed: Math.random() * 0.05 + 0.02,
+            floatOffset: Math.random() * Math.PI * 2,
+            originalY: y
+        };
+        
+        scene.add(mesh);
+        chaosObjects.push(mesh);
+        
+        document.getElementById('objects-stat').textContent = chaosObjects.length;
+    }
+
+    // Spawn initial objects
+    for (let i = 0; i < 30; i++) {
+        spawnChaosObject();
+    }
+
+    function getTerrainHeight(x, z) {
+        return Math.sin(x * 0.05) * 2 + Math.sin(z * 0.05) * 2 + 
+               Math.sin(x * 0.1) * 1 + Math.sin(z * 0.1) * 1;
+    }
+
+    // Notification System
+    function showNotification(text, color = '#ffffff') {
+        const notif = document.createElement('div');
+        notif.className = 'notification';
+        notif.textContent = text;
+        notif.style.borderColor = color;
+        notif.style.boxShadow = `0 0 20px ${color}40`;
+        document.getElementById('notification-area').appendChild(notif);
+        
+        setTimeout(() => notif.remove(), 3000);
+    }
+
+    // Effect Handlers
+    let activeEffects = new Set();
+    let effectTimeouts = {};
+
+    function applyEffect(effect) {
+        const id = Date.now();
+        activeEffects.add(effect.type);
+        
+        switch(effect.type) {
+            case 'speed':
+                state.speedMultiplier = effect.multiplier;
+                document.getElementById('speed-lines').classList.add('active');
+                showNotification('⚡ SPEED UP! ⚡', '#ff0000');
+                break;
+            case 'slow':
+                state.speedMultiplier = effect.multiplier;
+                showNotification('🐌 SLOW DOWN...', '#0000ff');
+                break;
+            case 'invisible':
+                state.isInvisible = true;
+                characterGroup.traverse((child) => {
+                    if (child.material) {
+                        child.material.transparent = true;
+                        child.material.opacity = 0.3;
+                    }
+                });
+                document.getElementById('invisible-overlay').classList.add('active');
+                showNotification('👻 INVISIBILITY!', '#9400d3');
+                break;
+            case 'chaos':
+                state.chaosMode = true;
+                scene.background = new THREE.Color(0xff00ff);
+                showNotification('🌈 CHAOS MODE ACTIVATED!', '#ffd700');
+                break;
+            case 'giant':
+                characterGroup.scale.setScalar(2);
+                showNotification('🦖 GIANT SIZE!', '#ff69b4');
+                break;
+            case 'tiny':
+                characterGroup.scale.setScalar(0.5);
+                showNotification('🐜 TINY SIZE!', '#00ced1');
+                break;
+            case 'rainbow':
+                state.rainbowMode = true;
+                showNotification('🌈 RAINBOW POWER!', '#ffffff');
+                break;
+            case 'gravity':
+                state.gravityFlipped = true;
+                showNotification('🙃 GRAVITY FLIPPED!', '#ff8c00');
+                break;
+        }
+        
+        updateEffectsDisplay();
+        
+        // Clear previous timeout for this effect type if exists
+        if (effectTimeouts[effect.type]) {
+            clearTimeout(effectTimeouts[effect.type]);
+        }
+        
+        effectTimeouts[effect.type] = setTimeout(() => {
+            removeEffect(effect.type);
+        }, effect.duration);
+    }
+
+    function removeEffect(type) {
+        activeEffects.delete(type);
+        
+        switch(type) {
+            case 'speed':
+            case 'slow':
+                state.speedMultiplier = 1;
+                document.getElementById('speed-lines').classList.remove('active');
+                break;
+            case 'invisible':
+                state.isInvisible = false;
+                characterGroup.traverse((child) => {
+                    if (child.material) {
+                        child.material.transparent = false;
+                        child.material.opacity = 1;
+                    }
+                });
+                document.getElementById('invisible-overlay').classList.remove('active');
+                break;
+            case 'chaos':
+                state.chaosMode = false;
+                scene.background = new THREE.Color(0x87CEEB);
+                break;
+            case 'giant':
+            case 'tiny':
+                characterGroup.scale.setScalar(1);
+                break;
+            case 'rainbow':
+                state.rainbowMode = false;
+                break;
+            case 'gravity':
+                state.gravityFlipped = false;
+                break;
+        }
+        
+        updateEffectsDisplay();
+    }
+
+    function updateEffectsDisplay() {
+        const names = Array.from(activeEffects).map(t => t.toUpperCase()).join(', ') || 'None';
+        document.getElementById('effects-stat').textContent = names;
+        document.getElementById('speed-stat').textContent = state.speedMultiplier.toFixed(1) + 'x';
+    }
+
+    // Controls
+    const keys = {};
+    document.addEventListener('keydown', (e) => {
+        keys[e.key] = true;
+        updateKeyState();
+        if (e.key === ' ' && !state.isJumping) jump();
+    });
+    
+    document.addEventListener('keyup', (e) => {
+        keys[e.key] = false;
+        updateKeyState();
+    });
+
+    function updateKeyState() {
+        state.moveForward = keys['ArrowUp'] || keys['w'] || keys['W'];
+        state.moveBackward = keys['ArrowDown'] || keys['s'] || keys['S'];
+        state.moveLeft = keys['ArrowLeft'] || keys['a'] || keys['A'];
+        state.moveRight = keys['ArrowRight'] || keys['d'] || keys['D'];
+        
+        // Update button visuals
+        document.getElementById('btn-up').classList.toggle('active', state.moveForward);
+        document.getElementById('btn-down').classList.toggle('active', state.moveBackward);
+        document.getElementById('btn-left').classList.toggle('active', state.moveLeft);
+        document.getElementById('btn-right').classList.toggle('active', state.moveRight);
+    }
+
+    // Touch controls
+    function setupTouch(btnId, key) {
+        const btn = document.getElementById(btnId);
+        btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = true; updateKeyState(); });
+        btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = false; updateKeyState(); });
+        btn.addEventListener('mousedown', () => { keys[key] = true; updateKeyState(); });
+        btn.addEventListener('mouseup', () => { keys[key] = false; updateKeyState(); });
+        btn.addEventListener('mouseleave', () => { keys[key] = false; updateKeyState(); });
+    }
+
+    setupTouch('btn-up', 'ArrowUp');
+    setupTouch('btn-down', 'ArrowDown');
+    setupTouch('btn-left', 'ArrowLeft');
+    setupTouch('btn-right', 'ArrowRight');
+
+    const jumpBtn = document.getElementById('jump-btn');
+    jumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); });
+    jumpBtn.addEventListener('click', jump);
+
+    function jump() {
+        if (!state.isJumping) {
+            state.isJumping = true;
+            state.jumpVelocity = state.gravityFlipped ? -0.4 : 0.4;
+            showNotification('🦘 JUMP!', '#ffffff');
+        }
+    }
+
+    // Physics and Movement
+    let velocity = new THREE.Vector3();
+    let direction = new THREE.Vector3();
+    let characterRotation = 0;
+    let walkCycle = 0;
+
+    function updateCharacter(delta) {
+        const speed = 8 * state.speedMultiplier * delta;
+        
+        direction.set(0, 0, 0);
+        if (state.moveForward) direction.z -= 1;
+        if (state.moveBackward) direction.z += 1;
+        if (state.moveLeft) direction.x -= 1;
+        if (state.moveRight) direction.x += 1;
+        
+        if (direction.length() > 0) {
+            direction.normalize();
+            characterRotation = Math.atan2(direction.x, direction.z);
+            walkCycle += delta * 10 * state.speedMultiplier;
+            
+            // Animate limbs
+            leftLeg.rotation.x = Math.sin(walkCycle) * 0.5;
+            rightLeg.rotation.x = Math.sin(walkCycle + Math.PI) * 0.5;
+            leftArm.rotation.x = Math.sin(walkCycle + Math.PI) * 0.5;
+            rightArm.rotation.x = Math.sin(walkCycle) * 0.5;
+        } else {
+            walkCycle = 0;
+            leftLeg.rotation.x = 0;
+            rightLeg.rotation.x = 0;
+            leftArm.rotation.x = 0;
+            rightArm.rotation.x = 0;
+        }
+        
+        // Smooth rotation
+        characterGroup.rotation.y += (characterRotation - characterGroup.rotation.y) * 0.1;
+        
+        // Move character
+        const newX = characterGroup.position.x + direction.x * speed;
+        const newZ = characterGroup.position.z + direction.z * speed;
+        const terrainHeight = getTerrainHeight(newX, newZ);
+        
+        // Jump physics
+        if (state.isJumping) {
+            characterGroup.position.y += state.jumpVelocity;
+            state.jumpVelocity -= state.gravityFlipped ? -0.015 : 0.015;
+            
+            if (characterGroup.position.y <= terrainHeight + 1.5) {
+                characterGroup.position.y = terrainHeight + 1.5;
+                state.isJumping = false;
+                state.jumpVelocity = 0;
+            }
+        } else {
+            characterGroup.position.y = terrainHeight + 1.5;
+        }
+        
+        characterGroup.position.x = newX;
+        characterGroup.position.z = newZ;
+        
+        // Rainbow effect
+        if (state.rainbowMode) {
+            const hue = (Date.now() / 1000) % 1;
+            head.material.color.setHSL(hue, 1, 0.5);
+            body.material.color.setHSL((hue + 0.5) % 1, 1, 0.3);
+        } else {
+            head.material.color.setHex(0x00FF00);
+            body.material.color.setHex(0x8B4513);
+        }
+        
+        // Camera follow
+        const cameraOffset = new THREE.Vector3(0, 8, 12);
+        cameraOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), characterGroup.rotation.y);
+        const targetPos = characterGroup.position.clone().add(cameraOffset);
+        camera.position.lerp(targetPos, 0.1);
+        camera.lookAt(characterGroup.position);
+        
+        // Check collisions with chaos objects
+        for (let i = chaosObjects.length - 1; i >= 0; i--) {
+            const obj = chaosObjects[i];
+            const dist = characterGroup.position.distanceTo(obj.position);
+            
+            if (dist < 2) {
+                applyEffect(obj.userData.effect);
+                scene.remove(obj);
+                chaosObjects.splice(i, 1);
+                
+                // Respawn new object elsewhere
+                setTimeout(spawnChaosObject, 2000);
+            }
+        }
+    }
+
+    // Animation Loop
+    const clock = new THREE.Clock();
+    
+    function animate() {
+        requestAnimationFrame(animate);
+        
+        const delta = clock.getDelta();
+        const time = clock.getElapsedTime();
+        
+        updateCharacter(delta);
+        
+        // Animate chaos objects
+        chaosObjects.forEach((obj, index) => {
+            obj.rotation.x += obj.userData.rotationSpeed;
+            obj.rotation.y += obj.userData.rotationSpeed * 1.5;
+            obj.position.y = obj.userData.originalY + Math.sin(time * 2 + obj.userData.floatOffset) * 0.5;
+            
+            // Chaos mode effects
+            if (state.chaosMode) {
+                obj.material.color.setHSL((time + index * 0.1) % 1, 1, 0.5);
+                obj.scale.setScalar(1 + Math.sin(time * 5 + index) * 0.3);
+            }
+        });
+        
+        // Animate clouds
+        cloudGroup.children.forEach((cloud, i) => {
+            cloud.position.x += Math.sin(time * 0.1 + i) * 0.02;
+            cloud.rotation.y += 0.001;
+        });
+        
+        // Random notifications in chaos mode
+        if (state.chaosMode && Math.random() < 0.01) {
+            const messages = ['WHEEE!', 'CHAOS!', 'WOW!', 'AMAZING!', 'CRAZY!'];
+            showNotification(messages[Math.floor(Math.random() * messages.length)], '#ff00ff');
+        }
+        
+        renderer.render(scene, camera);
+    }
+
+    // Handle resize
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Start
+    animate();
+    
+    // Initial notification
+    setTimeout(() => {
+        showNotification('🎮 Welcome to Feature World! 🎮', '#00ff00');
+    }, 1000);
+    
+    setTimeout(() => {
+        showNotification('Touch colored objects for surprises!', '#ffd700');
+    }, 3000);
+
+</script>
+
+</body>
+</html>
